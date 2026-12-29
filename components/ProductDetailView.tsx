@@ -74,7 +74,7 @@ export default function ProductDetailView({ product, relatedProducts }: { produc
   return (
     <main className="min-h-screen bg-[#f3f0e8] text-[#24231f]">
       {/* 1. BREADCRUMBS */}
-      <div className="border-b border-[#282723]/10 bg-[#ebe7dd]/50 px-5 pt-44 pb-4 sm:px-8 sm:pt-52 lg:px-12 lg:pt-48">
+      <div className="border-b border-[#282723]/10 bg-[#ebe7dd]/50 px-5 pt-32 pb-4 sm:px-8 sm:pt-40 lg:px-12 lg:pt-48">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-center sm:justify-start gap-2 text-xs uppercase tracking-[0.16em] text-[#77736b]">
           <Link href="/" className="transition-colors hover:text-[#24231f]">Trang chủ</Link>
           <span>/</span>

@@ -12,9 +12,9 @@ import NavigationModal from "./NavigationModal";
 import CartDrawer from "./CartDrawer";
 import ProductModal from "./ProductModal";
 
-const navItemsClass = "flex items-center gap-1 sm:gap-2 lg:gap-2.5 xl:gap-4 2xl:gap-6";
-const navLinkClass = "header-nav-link flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 font-semibold leading-none sm:px-1.5 lg:min-h-[58px] xl:px-2.5";
-const overflowToggleClass = "header-nav-link flex min-h-11 w-7 shrink-0 items-center justify-center lg:min-h-[58px]";
+const navItemsClass = "flex items-center gap-2.5 xl:gap-4 2xl:gap-6";
+const navLinkClass = "header-nav-link flex min-h-[58px] shrink-0 items-center whitespace-nowrap px-1.5 font-semibold leading-none xl:px-2.5";
+const overflowToggleClass = "header-nav-link flex min-h-[58px] w-7 shrink-0 items-center justify-center";
 
 export default function Header() {
   const router = useRouter();
@@ -149,10 +149,17 @@ export default function Header() {
 
     const measure = () => {
       const widthOf = (element: Element) => element.getBoundingClientRect().width;
+      const rowWidth = widthOf(row);
+      if (!rowWidth) {
+        setIsProductMenuOpen(false);
+        return;
+      }
+      setNavOpen(false);
+
       // Reserve the wider side on both sides to keep the nav centered.
       const sideWidth = Math.max(widthOf(search), widthOf(cart));
       const rowGap = parseFloat(getComputedStyle(row).columnGap) || 0;
-      const availableWidth = Math.floor(widthOf(row) - 2 * (sideWidth + rowGap));
+      const availableWidth = Math.floor(rowWidth - 2 * (sideWidth + rowGap));
       const gap = parseFloat(getComputedStyle(measurements).columnGap);
       const fixedWidth = widthOf(productsLink) + widthOf(libraryLink) + widthOf(contactLink) + 2 * gap;
       const measuredCategories = categories.map((category, index) => ({
@@ -290,8 +297,8 @@ export default function Header() {
               </div>
             </div>
 
-            <div ref={navRowRef} className="relative -mx-2.5 flex items-center justify-between gap-0 sm:mx-0 lg:gap-4">
-              <div className="hidden min-w-0 flex-1 items-center justify-start lg:flex">
+            <div ref={navRowRef} className="relative hidden items-center justify-between gap-4 lg:flex">
+              <div className="flex min-w-0 flex-1 items-center justify-start">
                 <button
                   ref={searchButtonRef}
                   type="button"
@@ -320,7 +327,7 @@ export default function Header() {
 
                 <div
                   ref={productMenuRef}
-                  className="flex shrink-0 items-center lg:relative"
+                  className="relative flex shrink-0 items-center"
                   onPointerEnter={(event) => {
                     if (event.pointerType === "mouse") handleDropdownEnter();
                   }}
@@ -369,7 +376,7 @@ export default function Header() {
                       initial={{ opacity: 0, y: 6, scale: 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       transition={{ duration: 0.18, ease: "easeOut" }}
-                      className="absolute inset-x-0 top-full z-50 mx-auto w-full max-w-[340px] pt-1.5 before:absolute before:-top-3 before:inset-x-0 before:h-3 lg:inset-x-auto lg:left-1/2 lg:w-[340px] lg:-translate-x-1/2"
+                      className="absolute left-1/2 top-full z-50 w-[340px] -translate-x-1/2 pt-1.5 before:absolute before:-top-3 before:inset-x-0 before:h-3"
                     >
                       <div className="max-h-[min(28rem,calc(100dvh-12rem))] overflow-y-auto overscroll-contain border border-[#282723]/15 bg-[#f7f5f0] p-3 text-[#24231f] shadow-[0_22px_45px_rgba(24,24,20,0.16)]">
                         <div className="mb-2 flex items-center justify-between border-b border-[#282723]/10 px-2 pb-2">
@@ -438,7 +445,7 @@ export default function Header() {
                 </Link>
               </nav>
 
-              <div className="hidden min-w-0 flex-1 items-center justify-end lg:flex">
+              <div className="flex min-w-0 flex-1 items-center justify-end">
                 <button
                   ref={cartButtonRef}
                   type="button"
