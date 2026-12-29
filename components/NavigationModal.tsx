@@ -1,37 +1,18 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, ChevronDown, X } from "lucide-react";
-import { PRIMARY_CATEGORY_SLUGS, useCart } from "@/lib/CartContext";
-import { countProductsInCategory } from "@/lib/categoryFilters";
-import type { StorefrontCategory } from "@/lib/catalog";
+import { ArrowRight, X } from "lucide-react";
+import { useCart } from "@/lib/CartContext";
 
 export default function NavigationModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const { products, categories, setSelectedCategory } = useCart();
-  const [isProductsExpanded, setIsProductsExpanded] = useState(true);
+  const { categories, setSelectedCategory } = useCart();
 
   useEffect(() => {
     document.body.style.overflow = isOpen ? "hidden" : "unset";
     return () => { document.body.style.overflow = "unset"; };
   }, [isOpen]);
-
-  const menuCategories = useMemo(() => [
-    { id: "all", label: "Tất cả sản phẩm", count: products.length, isChild: false },
-    ...categories.map((category) => ({
-      id: category.slug,
-      label: category.name,
-      count: countProductsInCategory(products, categories, category.slug),
-      isChild: category.parent_id !== null,
-    })),
-  ], [products, categories]);
-
-  const primaryCategories = useMemo(() =>
-    PRIMARY_CATEGORY_SLUGS
-      .map((slug) => categories.find((category) => category.slug === slug))
-      .filter((category): category is StorefrontCategory => Boolean(category)),
-  [categories]);
 
   return (
     <AnimatePresence>
@@ -44,60 +25,22 @@ export default function NavigationModal({ isOpen, onClose }: { isOpen: boolean; 
           </div>
 
           <nav aria-label="Menu mở rộng" className="mx-auto my-auto w-full max-w-3xl py-6 sm:py-10">
-            {/* 1. Sản phẩm & Các danh mục */}
-            <div className="border-b border-[#282723]/15 py-3 sm:py-5">
-              <div className="flex w-full items-center justify-between">
-                <Link
-                  href="/san-pham"
-                  onClick={onClose}
-                  className="block text-xl font-normal tracking-[-0.03em] transition-colors hover:text-[#9d753d] sm:text-3xl"
-                >
-                  Sản phẩm
-                  <span className="mt-0.5 block text-xs sm:text-sm text-[#77736b]">Khám phá tất cả vật phẩm mộc & hương thơm</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setIsProductsExpanded(!isProductsExpanded)}
-                  aria-label="Mở rộng danh mục"
-                  className="p-2 text-[#77736b] hover:text-[#282723] cursor-pointer"
-                >
-                  <ChevronDown className={`h-5 w-5 sm:h-6 sm:w-6 transition-transform duration-300 ${isProductsExpanded ? "rotate-180 text-[#9d753d]" : ""}`} strokeWidth={1.5} />
-                </button>
+            <Link
+              href="/san-pham"
+              onClick={() => {
+                setSelectedCategory("all");
+                onClose();
+              }}
+              className="group flex w-full items-center justify-between border-b border-[#282723]/15 py-3.5 text-left transition-colors hover:border-[#282723]/45 sm:py-5"
+            >
+              <div>
+                <span className="block text-xl font-normal tracking-[-0.03em] sm:text-3xl">Sản phẩm</span>
+                <span className="mt-0.5 block text-xs text-[#77736b] sm:text-sm">Khám phá tất cả vật phẩm mộc & hương thơm</span>
               </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#77736b] group-hover:text-[#9d753d] sm:h-5 sm:w-5" strokeWidth={1.25} />
+            </Link>
 
-              <AnimatePresence>
-                {isProductsExpanded && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#282723]/10 pt-3 sm:grid-cols-2">
-                      {menuCategories.map((cat) => (
-                        <Link
-                          key={cat.id}
-                          href={cat.id === "all" ? "/san-pham" : `/san-pham?category=${cat.id}`}
-                          onClick={() => {
-                            setSelectedCategory(cat.id);
-                            onClose();
-                          }}
-                          className={`group flex items-center justify-between rounded-lg bg-[#ece7dd]/60 py-2.5 pr-3.5 text-left transition-colors hover:bg-[#ece7dd] ${cat.isChild ? "pl-6" : "pl-3.5"}`}
-                        >
-                          <div>
-                            <span className="text-sm sm:text-base font-semibold tracking-tight text-[#282723] group-hover:text-[#9d753d]">{cat.label}</span>
-                            <span className="ml-2 text-xs sm:text-sm text-[#77736b]">({cat.count})</span>
-                          </div>
-                          <ArrowRight className="h-4 w-4 text-[#77736b] transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#9d753d]" strokeWidth={1.25} />
-                        </Link>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {primaryCategories.map((category) => (
+            {categories.map((category) => (
               <Link
                 key={category.slug}
                 href={`/san-pham?category=${encodeURIComponent(category.slug)}`}
@@ -105,15 +48,15 @@ export default function NavigationModal({ isOpen, onClose }: { isOpen: boolean; 
                   setSelectedCategory(category.slug);
                   onClose();
                 }}
-                className="group flex w-full items-center justify-between border-b border-[#282723]/15 py-3.5 sm:py-5 text-left transition-colors hover:border-[#282723]/45"
+                className={`group flex w-full items-center justify-between gap-3 border-b border-[#282723]/15 py-3.5 text-left transition-colors hover:border-[#282723]/45 sm:py-5 ${category.parent_id !== null ? "pl-4" : ""}`}
               >
-                <div>
-                  <span className="block text-xl font-normal tracking-[-0.03em] sm:text-3xl">{category.name}</span>
+                <div className="min-w-0">
+                  <span className="block break-words text-xl font-normal tracking-[-0.03em] sm:text-3xl">{category.name}</span>
                   {category.description && (
                     <span className="mt-0.5 block text-xs sm:text-sm text-[#77736b]">{category.description}</span>
                   )}
                 </div>
-                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5 text-[#77736b] transition-transform duration-300 group-hover:translate-x-1 group-hover:text-[#9d753d]" strokeWidth={1.25} />
+                <ArrowRight className="h-4 w-4 shrink-0 sm:h-5 sm:w-5 text-[#77736b] transition-transform duration-300 group-hover:translate-x-1 group-hover:text-[#9d753d]" strokeWidth={1.25} />
               </Link>
             ))}
             {/* 8. Thư viện */}

@@ -1,17 +1,20 @@
 "use client";
 
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, useId } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { ChevronDown, ArrowRight, ArrowUpRight, Menu, Search, ShoppingBag, X } from "lucide-react";
-import { PRIMARY_CATEGORY_SLUGS, useCart } from "@/lib/CartContext";
+import { ChevronDown, ArrowRight, Menu, Search, ShoppingBag, X } from "lucide-react";
+import { useCart } from "@/lib/CartContext";
 import { countProductsInCategory } from "@/lib/categoryFilters";
-import type { StorefrontCategory } from "@/lib/catalog";
 import NavigationModal from "./NavigationModal";
 import CartDrawer from "./CartDrawer";
 import ProductModal from "./ProductModal";
+
+const navItemsClass = "flex items-center gap-1 sm:gap-2 lg:gap-2.5 xl:gap-4 2xl:gap-6";
+const navLinkClass = "header-nav-link flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 font-semibold leading-none sm:px-1.5 lg:min-h-[58px] xl:px-2.5";
+const overflowToggleClass = "header-nav-link flex min-h-11 w-7 shrink-0 items-center justify-center lg:min-h-[58px]";
 
 export default function Header() {
   const router = useRouter();
@@ -22,12 +25,20 @@ export default function Header() {
   const [isNavOpen, setNavOpen] = useState(false);
   const [isSearchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [isProductsHovered, setIsProductsHovered] = useState(false);
+  const [isProductMenuOpen, setIsProductMenuOpen] = useState(false);
+  const [visibleCategoryIds, setVisibleCategoryIds] = useState<Set<string>>(() => new Set());
   const [isVisible, setIsVisible] = useState(true);
   const [isScrolled, setIsScrolled] = useState(false);
   const lastScrollY = useRef(0);
 
   const dropdownCloseTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const navRowRef = useRef<HTMLDivElement>(null);
+  const navMeasurementsRef = useRef<HTMLDivElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const cartButtonRef = useRef<HTMLButtonElement>(null);
+  const productMenuRef = useRef<HTMLDivElement>(null);
+  const overflowToggleRef = useRef<HTMLButtonElement>(null);
+  const overflowMenuId = useId();
   const announcement = storefrontContent.announcement[0]
     || (Object.values(storefrontContent.sales).some((method) => method.enabled && method.free_shipping)
       ? "Miễn phí giao hàng cho đơn hàng RUNGU"
@@ -46,7 +57,7 @@ export default function Header() {
         const currentScrollY = Math.max(0, window.scrollY);
 
         // Keep header visible whenever an interactive overlay or modal is active
-        if (isNavOpen || isSearchOpen || isCartOpen || isProductsHovered) {
+        if (isNavOpen || isSearchOpen || isCartOpen || isProductMenuOpen) {
           setIsVisible(true);
           lastScrollY.current = currentScrollY;
           return;
@@ -84,7 +95,7 @@ export default function Header() {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener("scroll", handleScroll);
     };
-  }, [isNavOpen, isSearchOpen, isCartOpen, isProductsHovered]);
+  }, [isNavOpen, isSearchOpen, isCartOpen, isProductMenuOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -115,39 +126,94 @@ export default function Header() {
     ).slice(0, 5);
   }, [searchTerm, products]);
 
-  const dropdownCategories = useMemo(() => [
-    { id: "all", label: "Tất cả sản phẩm", count: products.length, sub: "Trọn bộ vật phẩm mộc & hương thơm tự nhiên", isChild: false },
-    ...categories.map((category) => ({
-      id: category.slug,
-      label: category.name,
-      count: countProductsInCategory(products, categories, category.slug),
-      sub: category.description || "",
-      isChild: category.parent_id !== null,
-    })),
-  ], [products, categories]);
+  const navCategories = useMemo(() => categories.map((category) => ({
+    id: category.slug,
+    label: category.name,
+    count: countProductsInCategory(products, categories, category.slug),
+    sub: category.description || "",
+    isChild: category.parent_id !== null,
+  })), [products, categories]);
+  const overflowCategories = navCategories.filter((category) => !visibleCategoryIds.has(category.id));
+  const hasOverflow = overflowCategories.length > 0;
+  const isDropdownOpen = hasOverflow && isProductMenuOpen;
 
-  const primaryCategories = useMemo(() =>
-    PRIMARY_CATEGORY_SLUGS
-      .map((slug) => categories.find((category) => category.slug === slug))
-      .filter((category): category is StorefrontCategory => Boolean(category)),
-  [categories]);
+  useEffect(() => {
+    const row = navRowRef.current;
+    const measurements = navMeasurementsRef.current;
+    const search = searchButtonRef.current;
+    const cart = cartButtonRef.current;
+    if (!row || !measurements || !search || !cart) return;
+
+    const [productsLink, libraryLink, contactLink, toggle, ...categoryLinks] =
+      Array.from(measurements.children);
+
+    const measure = () => {
+      const widthOf = (element: Element) => element.getBoundingClientRect().width;
+      // Reserve the wider side on both sides to keep the nav centered.
+      const sideWidth = Math.max(widthOf(search), widthOf(cart));
+      const rowGap = parseFloat(getComputedStyle(row).columnGap) || 0;
+      const availableWidth = Math.floor(widthOf(row) - 2 * (sideWidth + rowGap));
+      const gap = parseFloat(getComputedStyle(measurements).columnGap);
+      const fixedWidth = widthOf(productsLink) + widthOf(libraryLink) + widthOf(contactLink) + 2 * gap;
+      const measuredCategories = categories.map((category, index) => ({
+        id: category.slug,
+        width: widthOf(categoryLinks[index]) + gap,
+      }));
+      const allFit = fixedWidth + measuredCategories.reduce((total, category) => total + category.width, 0) <= availableWidth;
+      let remainingWidth = availableWidth - fixedWidth - (allFit ? 0 : widthOf(toggle));
+      const next = new Set<string>();
+
+      // Fit as many labels as possible. Rendering below keeps the catalog order.
+      measuredCategories.sort((a, b) => a.width - b.width);
+      for (const { id, width } of measuredCategories) {
+        if (width > remainingWidth) break;
+        remainingWidth -= width;
+        next.add(id);
+      }
+
+      setVisibleCategoryIds((previous) =>
+        previous.size === next.size && [...next].every((id) => previous.has(id)) ? previous : next
+      );
+      if (allFit) setIsProductMenuOpen(false);
+    };
+
+    const observer = new ResizeObserver(measure);
+    for (const element of [row, search, cart, ...measurements.children]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [categories]);
+
+  useEffect(() => {
+    if (!isDropdownOpen) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (event.target instanceof Node && !productMenuRef.current?.contains(event.target)) {
+        setIsProductMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePress);
+  }, [isDropdownOpen]);
+
+  useEffect(() => () => {
+    if (dropdownCloseTimeoutRef.current) clearTimeout(dropdownCloseTimeoutRef.current);
+  }, []);
 
   const handleDropdownEnter = () => {
     if (dropdownCloseTimeoutRef.current) {
       clearTimeout(dropdownCloseTimeoutRef.current);
       dropdownCloseTimeoutRef.current = null;
     }
-    setIsProductsHovered(true);
+    if (hasOverflow) setIsProductMenuOpen(true);
   };
 
   const handleDropdownLeave = () => {
     dropdownCloseTimeoutRef.current = setTimeout(() => {
-      setIsProductsHovered(false);
+      dropdownCloseTimeoutRef.current = null;
+      if (!productMenuRef.current?.contains(document.activeElement)) setIsProductMenuOpen(false);
     }, 180);
   };
 
   const handleAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>, targetId: string) => {
-    setIsProductsHovered(false);
+    setIsProductMenuOpen(false);
     const el = document.getElementById(targetId);
     if (el) {
       e.preventDefault();
@@ -194,8 +260,8 @@ export default function Header() {
               </div>
 
               {/* Centered Brand Logo */}
-              <Link href="/" aria-label="RUNGU, trang chủ" className="flex items-center transition-opacity hover:opacity-70 mx-auto">
-                <Image src="/rungu-logo.png" alt="RUNGU" width={2172} height={724} priority className="header-logo h-auto w-[150px] sm:w-[190px]" />
+              <Link href="/" aria-label="RUNGU, trang chủ" className="mx-auto flex max-sm:max-w-[calc(100%_-_160px)] items-center transition-opacity hover:opacity-70">
+                <Image src="/rungu-logo.png" alt="RUNGU" width={2172} height={724} priority className="header-logo h-auto min-w-0 w-[150px] sm:w-[190px]" />
               </Link>
 
               {/* Mobile Right: Search & Cart Buttons */}
@@ -224,13 +290,13 @@ export default function Header() {
               </div>
             </div>
 
-            <div className="relative hidden min-h-[58px] items-center justify-between lg:flex">
-              {/* Bên trái: Trả lại Tìm kiếm về chỗ cũ */}
-              <div className="flex-1 flex items-center justify-start">
+            <div ref={navRowRef} className="relative -mx-2.5 flex items-center justify-between gap-0 sm:mx-0 lg:gap-4">
+              <div className="hidden min-w-0 flex-1 items-center justify-start lg:flex">
                 <button
+                  ref={searchButtonRef}
                   type="button"
                   onClick={() => setSearchOpen((open) => !open)}
-                  className="header-link flex items-center gap-2 text-sm font-medium leading-none transition-opacity hover:opacity-70 cursor-pointer"
+                  className="header-link flex shrink-0 items-center gap-2 whitespace-nowrap text-sm font-semibold leading-none transition-opacity hover:opacity-70 cursor-pointer"
                   aria-expanded={isSearchOpen}
                 >
                   <Search className="h-4 w-4" strokeWidth={1.4} />
@@ -238,122 +304,147 @@ export default function Header() {
                 </button>
               </div>
 
-              <nav aria-label="Điều hướng chính" className="flex items-center gap-1.5 lg:gap-2.5 xl:gap-4 2xl:gap-6 shrink-0">
-                {/* 1. Sản phẩm (kèm dropdown hover danh mục) */}
+              <nav aria-label="Điều hướng chính" className={`${navItemsClass} mx-auto shrink-0`}>
+                {/* Keep the measurements independent of which links are visible. */}
+                <div aria-hidden="true" inert className="invisible pointer-events-none absolute inset-x-0 top-0 h-0 overflow-hidden">
+                  <div ref={navMeasurementsRef} className={`${navItemsClass} w-max`}>
+                    <span className={navLinkClass}>Sản phẩm</span>
+                    <span className={navLinkClass}>Thư viện</span>
+                    <span className={navLinkClass}>Liên hệ</span>
+                    <span className={overflowToggleClass} />
+                    {categories.map((category) => (
+                      <span key={category.slug} className={navLinkClass}>{category.name}</span>
+                    ))}
+                  </div>
+                </div>
+
                 <div
-                  className="relative flex items-center"
-                  onMouseEnter={handleDropdownEnter}
-                  onMouseLeave={handleDropdownLeave}
+                  ref={productMenuRef}
+                  className="flex shrink-0 items-center lg:relative"
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse") handleDropdownEnter();
+                  }}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === "mouse" && isDropdownOpen) handleDropdownLeave();
+                  }}
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) setIsProductMenuOpen(false);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !isDropdownOpen) return;
+                    overflowToggleRef.current?.focus();
+                    setIsProductMenuOpen(false);
+                  }}
                 >
                   <Link
                     href="/san-pham"
-                    className="header-nav-link group flex h-full items-center gap-1 whitespace-nowrap px-1.5 xl:px-2.5 py-5 font-medium leading-none focus-visible:outline-none"
-                    aria-expanded={isProductsHovered}
+                    className={navLinkClass}
+                    onClick={() => {
+                      setSelectedCategory("all");
+                      setIsProductMenuOpen(false);
+                    }}
                   >
-                    <span>Sản phẩm</span>
-                    <ChevronDown
-                      className={`h-3 w-3 transition-transform duration-200 ${isProductsHovered ? "rotate-180 text-[#9d753d]" : ""}`}
-                      strokeWidth={1.5}
-                    />
+                    Sản phẩm
                   </Link>
+                  {hasOverflow && (
+                    <button
+                      ref={overflowToggleRef}
+                      type="button"
+                      className={`${overflowToggleClass} cursor-pointer`}
+                      aria-label="Danh mục sản phẩm khác"
+                      aria-controls={isDropdownOpen ? overflowMenuId : undefined}
+                      aria-expanded={isDropdownOpen}
+                      onClick={() => setIsProductMenuOpen(!isDropdownOpen)}
+                    >
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform duration-200 ${isDropdownOpen ? "rotate-180 text-[#9d753d]" : ""}`}
+                        strokeWidth={1.5}
+                      />
+                    </button>
+                  )}
 
-                  <AnimatePresence>
-                    {isProductsHovered && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                        transition={{ duration: 0.18, ease: "easeOut" }}
-                        className="absolute left-1/2 top-full -translate-x-1/2 pt-1.5 z-50 w-[340px] before:absolute before:-top-3 before:left-0 before:right-0 before:h-3"
-                      >
-                        <div className="border border-[#282723]/15 bg-[#f7f5f0] p-3 text-[#24231f] shadow-[0_22px_45px_rgba(24,24,20,0.16)]">
-                          <div className="mb-2 flex items-center justify-between border-b border-[#282723]/10 px-2 pb-2">
-                            <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#77736b]">Danh mục sản phẩm</span>
-                            <span className="font-mono text-[10px] text-[#9d753d]">{categories.length} danh mục</span>
-                          </div>
-
-                          <div className="space-y-1">
-                            {dropdownCategories.map((cat) => (
-                              <Link
-                                key={cat.id}
-                                href={cat.id === "all" ? "/san-pham" : `/san-pham?category=${cat.id}`}
-                                onClick={() => {
-                                  setSelectedCategory(cat.id);
-                                  setIsProductsHovered(false);
-                                }}
-                                className={`group flex w-full items-center justify-between py-2.5 pr-3 text-left transition-colors hover:bg-[#ede8dd] ${cat.isChild ? "pl-6" : "pl-3"}`}
-                              >
-                                <div className="min-w-0 pr-3">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[13px] font-medium tracking-[-0.01em] transition-colors group-hover:text-[#9d753d]">
-                                      {cat.label}
-                                    </span>
-                                    <span className="text-[11px] text-[#77736b]">({cat.count})</span>
-                                  </div>
-                                  {cat.sub && (
-                                    <p className="mt-0.5 truncate text-[11px] leading-tight text-[#77736b]">
-                                      {cat.sub}
-                                    </p>
-                                  )}
-                                </div>
-                                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#77736b] opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 group-hover:text-[#9d753d]" strokeWidth={1.5} />
-                              </Link>
-                            ))}
-                          </div>
-
-                          <div className="mt-2.5 border-t border-[#282723]/10 px-2 pt-2.5">
-                            <Link
-                              href="/san-pham"
-                              onClick={() => setIsProductsHovered(false)}
-                              className="flex w-full items-center justify-between text-[11px] font-medium text-[#77736b] transition-colors hover:text-[#9d753d]"
-                            >
-                              <span>Xem tất cả công thức tại /san-pham</span>
-                              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
-                            </Link>
-                          </div>
+                  {isDropdownOpen && (
+                    <motion.div
+                      id={overflowMenuId}
+                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.18, ease: "easeOut" }}
+                      className="absolute inset-x-0 top-full z-50 mx-auto w-full max-w-[340px] pt-1.5 before:absolute before:-top-3 before:inset-x-0 before:h-3 lg:inset-x-auto lg:left-1/2 lg:w-[340px] lg:-translate-x-1/2"
+                    >
+                      <div className="max-h-[min(28rem,calc(100dvh-12rem))] overflow-y-auto overscroll-contain border border-[#282723]/15 bg-[#f7f5f0] p-3 text-[#24231f] shadow-[0_22px_45px_rgba(24,24,20,0.16)]">
+                        <div className="mb-2 flex items-center justify-between border-b border-[#282723]/10 px-2 pb-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#77736b]">Danh mục sản phẩm</span>
+                          <span className="font-mono text-[10px] text-[#9d753d]">{overflowCategories.length} danh mục</span>
                         </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+
+                        <div className="space-y-1">
+                          {overflowCategories.map((cat) => (
+                            <Link
+                              key={cat.id}
+                              href={`/san-pham?category=${encodeURIComponent(cat.id)}`}
+                              onClick={() => {
+                                setSelectedCategory(cat.id);
+                                setIsProductMenuOpen(false);
+                              }}
+                              className={`group flex w-full items-center justify-between py-2.5 pr-3 text-left transition-colors hover:bg-[#ede8dd] ${cat.isChild ? "pl-6" : "pl-3"}`}
+                            >
+                              <div className="min-w-0 pr-3">
+                                <div className="flex items-center gap-2">
+                                  <span className="break-words min-w-0 text-[13px] font-medium tracking-[-0.01em] transition-colors group-hover:text-[#9d753d]">
+                                    {cat.label}
+                                  </span>
+                                  <span className="text-[11px] text-[#77736b]">({cat.count})</span>
+                                </div>
+                                {cat.sub && (
+                                  <p className="mt-0.5 truncate text-[11px] leading-tight text-[#77736b]">
+                                    {cat.sub}
+                                  </p>
+                                )}
+                              </div>
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#77736b] opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 group-hover:text-[#9d753d]" strokeWidth={1.5} />
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
                 </div>
 
-                {primaryCategories.map((category) => (
+                {navCategories.filter((category) => visibleCategoryIds.has(category.id)).map((category) => (
                   <Link
-                    key={category.slug}
-                    href={`/san-pham?category=${encodeURIComponent(category.slug)}`}
-                    onClick={() => setSelectedCategory(category.slug)}
-                    className="header-nav-link flex h-full items-center whitespace-nowrap px-1.5 xl:px-2.5 py-5 font-medium leading-none"
+                    key={category.id}
+                    href={`/san-pham?category=${encodeURIComponent(category.id)}`}
+                    onClick={() => setSelectedCategory(category.id)}
+                    className={navLinkClass}
                   >
-                    {category.name}
+                    {category.label}
                   </Link>
                 ))}
 
-                {/* 8. Thư viện */}
                 <Link
                   href="/#stories"
                   onClick={(e) => handleAnchorClick(e, "stories")}
-                  className="header-nav-link flex h-full items-center whitespace-nowrap px-1.5 xl:px-2.5 py-5 font-medium leading-none"
+                  className={navLinkClass}
                 >
                   Thư viện
                 </Link>
 
-                {/* 9. Liên hệ */}
                 <Link
                   href="/#contact"
                   onClick={(e) => handleAnchorClick(e, "contact")}
-                  className="header-nav-link flex h-full items-center whitespace-nowrap px-1.5 xl:px-2.5 py-5 font-medium leading-none"
+                  className={navLinkClass}
                 >
                   Liên hệ
                 </Link>
               </nav>
 
-              {/* Bên phải: Giỏ hàng thẳng hàng với điều hướng */}
-              <div className="flex-1 flex items-center justify-end text-sm font-medium">
+              <div className="hidden min-w-0 flex-1 items-center justify-end lg:flex">
                 <button
+                  ref={cartButtonRef}
                   type="button"
                   onClick={() => setCartOpen(true)}
                   aria-label={`Giỏ hàng (${cartCount})`}
-                  className="header-link flex items-center gap-2 text-sm font-medium leading-none transition-opacity hover:opacity-70 cursor-pointer"
+                  className="header-link flex shrink-0 items-center gap-2 whitespace-nowrap text-sm font-semibold leading-none transition-opacity hover:opacity-70 cursor-pointer"
                 >
                   <ShoppingBag className="h-4 w-4" strokeWidth={1.4} />
                   <span>Giỏ hàng ({cartCount})</span>
@@ -465,8 +556,7 @@ export default function Header() {
                       Khám phá danh mục nổi bật
                     </p>
                     <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {dropdownCategories
-                        .filter((c) => c.id !== "all")
+                      {navCategories
                         .slice(0, 4)
                         .map((cat) => (
                           <button
