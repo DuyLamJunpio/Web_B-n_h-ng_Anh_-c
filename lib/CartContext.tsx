@@ -5,14 +5,6 @@ import type { Product } from "./data";
 import type { StorefrontCategory, StorefrontContent } from "./catalog";
 
 export type { Product } from "./data";
-export const PRIMARY_CATEGORY_SLUGS = [
-  "sang-tao",
-  "huong-thom",
-  "go-hoa-co",
-  "dat-va-da",
-  "phu-kien",
-  "qua-tang",
-] as const;
 export type CartItem = Product & {
   qty: number;
   cartKey: string;
