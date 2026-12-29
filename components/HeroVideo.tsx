@@ -298,7 +298,7 @@ export default function HeroVideo() {
       </button>
 
       {/* Hero Content Overlay - Perfectly Centered on Mobile & Desktop */}
-      <div className="relative z-10 flex min-h-[100dvh] items-end justify-center px-5 pb-20 pt-40 text-center lg:pb-14 lg:pt-28">
+      <div className="relative z-10 flex min-h-[100dvh] items-end justify-center px-5 pb-20 pt-28 text-center lg:pb-14">
         <motion.div
           key={story.title}
           initial={reduceMotion ? false : { opacity: 0, y: 20 }}
